@@ -25,6 +25,8 @@ All notable changes to **Django-GC** are documented in this file.
 
 - Reuse a concurrent refill only after a full snapshot publication. Updating one setting separately
   cannot satisfy a full refresh requested by a cache miss.
+- Update the documentation dependencies to `cross-spawn` 7.1.2 and `css-what` 8.1.0 to resolve the
+  npm audit findings.
 
 ## [1.1.6] — 2026-11-26
 

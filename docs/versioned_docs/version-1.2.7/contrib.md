@@ -71,6 +71,11 @@ npm run docs:build
 npm run docs:serve
 ```
 
+Run `npm audit --package-lock-only --audit-level=low` from `docs/` to reproduce
+the CI dependency check. `package.json` overrides `css-what` to require 8.1.0 or
+later in the 8.x series because upstream dependencies still request 6.x. Remove
+the override once the upstream ranges allow a patched release.
+
 ## CI, releases and deployment
 
 Pushes to any branch and pull requests run security checks. On a push to `main`, security checks and tests appear in a single CI run, with tests starting after the scans pass. For other branches, a successful push scan starts testing only for the current head of a protected branch. Manual test runs are available under **Actions**.

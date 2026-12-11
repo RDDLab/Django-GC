@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import ABC
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -13,23 +13,25 @@ class ConfigurationProvider(ABC):
     """
     Let a project or library own the settings in one namespace.
 
-    Declare category codes, definitions and optional validation, access rules or a custom admin editor.
+    Declare category codes, definitions or project-defined setting keys, and optional validation, access rules
+    or a custom admin editor.
     Django-GC owns the shared catalog and persistence. A protected provider requires its trusted code to
     authorize writes.
     """
 
     namespace: str
     categories: Mapping[str, str | Promise]
+    setting_keys: frozenset[str] = frozenset()
     protected: bool = False
 
-    @abstractmethod
     def get_definitions(self, *, category_ids: Mapping[str, int]) -> Sequence[SettingDefinition]:
         """
         Return the provider's settings using the category IDs assigned by the integrating project.
 
-        The category_ids mapping uses the provider's declared category codes as keys.
+        The category_ids mapping uses the provider's declared category codes as keys. A provider whose settings
+        are declared by the project can list them in setting_keys and use the empty default implementation.
         """
-        raise NotImplementedError
+        return ()
 
     def validate(self, *, key: str, value: Any) -> Any:
         """

@@ -4,6 +4,14 @@ All notable changes to **Django-GC** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.10] — 2026-12-12
+
+### Added
+
+- Let a configuration provider claim project-declared settings through `setting_keys`.
+  The project declares their metadata in `GLOBAL_CONFIG_DEFINITIONS` and the provider
+  applies validation, access controls, initialization and editor hooks.
+
 ## [1.2.9] — 2026-12-11
 
 ### Added
@@ -144,7 +152,8 @@ All notable changes to **Django-GC** are documented in this file.
 [1.0.2]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.2
 [1.0.1]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.1
 
-[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.9...HEAD
+[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.10...HEAD
+[1.2.10]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.9...1.2.10
 [1.2.9]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.6...1.2.7

@@ -90,6 +90,7 @@ class GlobalConfigRegistryService(Singleton):
         """
         collected_categories = list(categories)
         collected_definitions, registrations = self._split_definitions(definitions=definitions)
+        project_definitions = {str(definition.key): definition for definition in collected_definitions}
         for provider, registration in self._load_providers(registrations=registrations):
             collected_categories.extend(
                 CategoryDefinition(
@@ -98,7 +99,15 @@ class GlobalConfigRegistryService(Singleton):
                 for code, name in provider.categories.items()
             )
             provider_definitions = provider.get_definitions(category_ids=registration.category_ids)
-            for definition in provider_definitions:
+            owned_definitions: list[SettingDefinition] = []
+            for key in sorted(provider.setting_keys):
+                definition = project_definitions.get(key)
+                if definition is None:
+                    raise ImproperlyConfigured(
+                        f'Provider {provider.namespace} claims GlobalConfig key {key!s} without a project definition.'
+                    )
+                owned_definitions.append(definition)
+            for definition in [*provider_definitions, *owned_definitions]:
                 if not str(definition.key).startswith(f'{provider.namespace}.'):
                     raise ImproperlyConfigured(f'Key {definition.key!s} is outside namespace {provider.namespace}.')
                 if definition.category_id not in registration.category_ids.values():
@@ -170,7 +179,9 @@ class GlobalConfigRegistryService(Singleton):
         """
         key = self.resolve_key(key=key)
         for provider, registration in self.get_providers():
-            if key.startswith(f'{provider.namespace}.') and any(
+            if not key.startswith(f'{provider.namespace}.'):
+                continue
+            if key in provider.setting_keys or any(
                 str(definition.key) == key
                 for definition in provider.get_definitions(category_ids=registration.category_ids)
             ):

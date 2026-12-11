@@ -1,7 +1,17 @@
+from dataclasses import replace
+
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.test import TestCase, override_settings
 
-from django_gc import CategoryDefinition, ProviderDefinition, get_value, set_typed_value, set_value
+from django_gc import (
+    CategoryDefinition,
+    ProviderDefinition,
+    SettingDefinition,
+    SettingType,
+    get_value,
+    set_typed_value,
+    set_value
+)
 from django_gc.conf import get_category_definitions, get_setting_definitions
 from django_gc.forms import GlobalConfigForm
 from django_gc.models import GlobalConfig
@@ -10,6 +20,11 @@ from django_gc.services import GlobalConfigInitializationService, GlobalConfigRe
 from tests.settings import TEST_DEFINITIONS
 
 REGISTRATION = ProviderDefinition(provider='tests.provider.ExampleProvider', category_ids={'general': 30})
+DIRECT_REGISTRATION = ProviderDefinition(provider='tests.provider.DirectExampleProvider', category_ids={'general': 30})
+DIRECT_LIMIT = SettingDefinition(
+    key='example.limit', description='Limit', default_value=4, category_id=30,
+    value_type=SettingType.INTEGER, previous_keys=['example.LEGACY_LIMIT']
+)
 
 
 @override_settings(GLOBAL_CONFIG_PROVIDERS=[REGISTRATION])
@@ -134,4 +149,48 @@ class UnifiedConfigurationCatalogTestCase(TestCase):
         Reject a namespace registered in both the unified and legacy settings lists.
         """
         with self.assertRaisesMessage(ImproperlyConfigured, 'Duplicate or empty GlobalConfig namespace'):
+            get_setting_definitions()
+
+
+class ProjectDefinedProviderSettingsTestCase(TestCase):
+    """
+    Verify that a provider can own an explicitly declared project setting.
+    """
+
+    @override_settings(GLOBAL_CONFIG_DEFINITIONS=[
+        *TEST_DEFINITIONS, DIRECT_REGISTRATION, DIRECT_LIMIT,
+        replace(DIRECT_LIMIT, key='example.unclaimed', previous_keys=[])
+    ])
+    def test_project_declared_limit_uses_its_owner(self) -> None:
+        """
+        Preserve the declared default and apply owner authorization and validation through an alias.
+        """
+        GlobalConfigInitializationService().initialize()
+        self.assertEqual(get_value('example.limit', use_cache=False), 4)
+        self.assertIsNotNone(get_provider(key='example.LEGACY_LIMIT'))
+        self.assertIsNone(get_provider(key='example.unclaimed'))
+        with self.assertRaises(PermissionDenied):
+            set_typed_value(key='example.limit', value=8)
+        with authorize_changes(keys=['example.LEGACY_LIMIT']):
+            with self.assertRaises(ValueError):
+                set_typed_value(key='example.limit', value=11)
+            set_typed_value(key='example.limit', value=8)
+        self.assertEqual(get_value('example.LEGACY_LIMIT', use_cache=False), 8)
+
+    @override_settings(GLOBAL_CONFIG_DEFINITIONS=[*TEST_DEFINITIONS, DIRECT_REGISTRATION])
+    def test_rejects_an_undeclared_claim(self) -> None:
+        """
+        Fail during catalog assembly when a claimed key has no direct definition.
+        """
+        with self.assertRaisesMessage(ImproperlyConfigured, 'without a project definition'):
+            get_setting_definitions()
+
+    @override_settings(GLOBAL_CONFIG_DEFINITIONS=[
+        *TEST_DEFINITIONS, DIRECT_REGISTRATION, replace(DIRECT_LIMIT, category_id=1)
+    ])
+    def test_rejects_a_claim_in_another_category(self) -> None:
+        """
+        Fail before reading or editing a setting declared outside the owning provider's categories.
+        """
+        with self.assertRaisesMessage(ImproperlyConfigured, 'uses another provider category'):
             get_setting_definitions()

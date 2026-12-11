@@ -55,3 +55,22 @@ class ExampleProvider(ConfigurationProvider):
         Return a simple response identifying the key handed to the provider's editor.
         """
         return HttpResponse(f'Owner editor: {key}')
+
+
+class DirectExampleProvider(ConfigurationProvider):
+    """
+    Own one project-declared limit without supplying its definition.
+    """
+
+    namespace = 'example'
+    categories = {'general': 'Example'}
+    setting_keys = frozenset({'example.limit'})
+    protected = True
+
+    def validate(self, *, key: str, value: Any) -> Any:
+        """
+        Accept a limit from 1 through 10.
+        """
+        if type(value) is not int or not 1 <= value <= 10:
+            raise ValueError('Invalid limit.')
+        return value

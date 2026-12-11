@@ -94,11 +94,11 @@ class CacheBackend:
         """
         return dict(self._cache.get_many(keys))
 
-    def set_many(self, values: dict[str, Any]) -> None:
+    def set_many(self, values: dict[str, Any], *, timeout: int) -> None:
         """
-        Write the supplied cache entries without an expiry.
+        Write all entries in one backend batch with the given expiry in seconds.
         """
-        self._cache.set_many(values, timeout=None)
+        self._cache.set_many(values, timeout=timeout)
 
     def delete(self, key: str) -> None:
         """
@@ -112,7 +112,7 @@ class CacheBackend:
         """
         return CacheLock(cache=self._cache, key=key, timeout=timeout, token=uuid4().hex)
 
-    def set_many_if_lock_owned(self, values: dict[str, Any], lock: CacheLock) -> None:
+    def set_many_if_lock_owned(self, values: dict[str, Any], lock: CacheLock, *, timeout: int) -> None:
         """
         Write cache entries after checking that the supplied lock still owns its lease.
 
@@ -120,4 +120,4 @@ class CacheBackend:
         """
         if not lock.still_owned():
             raise GlobalConfigLockNotOwnedError()
-        self.set_many(values=values)
+        self.set_many(values=values, timeout=timeout)

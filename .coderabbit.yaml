@@ -94,7 +94,7 @@ reviews:
     - path: "docs/**/*.md"
       instructions: |
         Review documentation for correctness, clarity, and consistency between
-        English (`docs/content/`) and Russian (`docs/i18n/ru/.../current/`) pages.
+        a release's English and Russian pages.
         Flag stale commands, examples that do not match the code, and new public
         API that is missing a `<Since v="x.y.z" />` badge on both locales.
 

@@ -1,17 +1,10 @@
-import {readFileSync} from 'node:fs';
-
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
-const projectMetadata = readFileSync(new URL('../pyproject.toml', import.meta.url), 'utf8');
-const projectSection = projectMetadata.split(/^\[/m).find((section) => section.startsWith('project]'));
-const packageVersion = projectSection?.match(/^version[ \t]*=[ \t]*"([^"]+)"/m)?.[1];
+import releasedVersions from './versions.json';
 
-if (!packageVersion) {
-  throw new Error('Missing [project] version in pyproject.toml.');
-}
-
+const stableVersion = releasedVersions[0];
 const YANDEX_METRIKA_ID = 111872297;
 
 function yandexMetrika() {
@@ -50,7 +43,6 @@ function yandexMetrika() {
 
 const config: Config = {
   title: 'Django-GC',
-  customFields: {packageVersion},
   tagline: 'Typed Django runtime configuration',
   favicon: 'img/favicon.svg',
 
@@ -107,10 +99,13 @@ const config: Config = {
       'classic',
       {
         docs: {
-          path: 'content',
-          sidebarPath: './sidebars.ts',
           editUrl: 'https://github.com/RDDLab/Django-GlobalConfig/tree/main/docs/',
           editLocalizedFiles: true,
+          includeCurrentVersion: false,
+          lastVersion: stableVersion,
+          versions: Object.fromEntries(
+            releasedVersions.map((version) => [version, {badge: false, banner: 'none'} as const]),
+          ),
         },
         blog: false,
         theme: {
@@ -135,7 +130,10 @@ const config: Config = {
         indexDocs: true,
         indexBlog: false,
         indexPages: true,
-        docsDir: 'content',
+        docsDir: releasedVersions.flatMap((version) => [
+          `versioned_docs/version-${version}`,
+          `i18n/ru/docusaurus-plugin-content-docs/version-${version}`,
+        ]),
         docsRouteBasePath: '/docs',
         explicitSearchResultPath: true,
       },
@@ -210,6 +208,9 @@ const config: Config = {
           position: 'left',
           activeBaseRegex: '/docs/contrib(?:/$)',
         },
+        ...(releasedVersions.length > 1
+          ? [{type: 'docsVersionDropdown', position: 'right', dropdownActiveClassDisabled: true} as const]
+          : []),
         {
           type: 'localeDropdown',
           position: 'right',

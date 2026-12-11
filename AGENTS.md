@@ -17,22 +17,23 @@ Documentation: https://django-gc.rdd-lab.com/
 - Runtime code must read values through `get_value()`, not the ORM.
 - Add tests when behaviour changes.
 - Public API changes need a `CHANGELOG.md` entry.
-- Any change must update the documentation. English (`docs/content/`) and
-  Russian (`docs/i18n/ru/docusaurus-plugin-content-docs/current/`) stay in
-  sync. Examples must match the code. New or changed public options,
-  settings, and extras also need `<Since />` / `<Changed />` badges.
+- Any change must update the release's paired English and Russian guides.
+  Examples must match the code. New or changed public options, settings,
+  and extras also need `<Since />` / `<Changed />` badges.
 
 ## Documentation deployment
 
 - Configure `DOCS_IP` on `docs_net` and connect the reverse proxy to the
   container's internal port `8080` without publishing a host port.
 
-## Documentation version badges
+## Documentation versions
 
-Docs are bilingual. English is the default locale at `/` (`docs/content/`).
-Russian is the i18n overlay at `/ru/`
-(`docs/i18n/ru/docusaurus-plugin-content-docs/current/`). There is no
-Docusaurus versioning.
+Keep each release's paired guides in its version directories. Follow
+[the release guide](docs/README.md). The first entry in `docs/versions.json`
+selects the default version for the site and local preview. Keep older release
+directories intact.
+
+## Documentation version badges
 
 Any new public setting, type, or extra must be marked in **both** languages:
 

@@ -4,6 +4,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
+import {useLatestVersion} from '@docusaurus/plugin-content-docs/client';
 
 import styles from './index.module.css';
 
@@ -181,10 +182,11 @@ function InstallCommand({
 }
 
 export default function Home(): ReactNode {
-  const {i18n, siteConfig} = useDocusaurusContext();
-  const packageVersion = siteConfig.customFields?.packageVersion;
+  const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'ru' ? ru : en;
   const logoSrc = useBaseUrl('/img/icon.svg');
+  const selectedVersion = useLatestVersion(undefined);
+  const guidePaths = new Set(selectedVersion.docs.map(({id}) => '/docs/' + id));
 
   return (
     <Layout title={copy.title} description={copy.description}>
@@ -194,9 +196,7 @@ export default function Home(): ReactNode {
             <div className={styles.heroCopy}>
               <p className={styles.kicker}>
                 {copy.kicker}
-                {typeof packageVersion === 'string' && (
-                  <span className={styles.version}>{`v${packageVersion}`}</span>
-                )}
+                <span className={styles.version}>{`v${selectedVersion.label}`}</span>
               </p>
               <Heading as="h1" className={styles.heroTitle}>
                 {copy.heroTitle.map((part) =>
@@ -277,7 +277,7 @@ export default function Home(): ReactNode {
               {copy.guidesTitle}
             </Heading>
             <div className={styles.guides}>
-              {copy.guides.map((guide) => (
+              {copy.guides.filter(({to}) => guidePaths.has(to)).map((guide) => (
                 <Link className={styles.guide} key={guide.to} to={guide.to}>
                   <Heading as="h3">{guide.title}</Heading>
                   <p>{guide.body}</p>

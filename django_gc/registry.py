@@ -2,10 +2,13 @@ import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import cache
 from typing import Any
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.core.signals import setting_changed
+from django.dispatch import receiver
 from django.utils.module_loading import import_string
 from django.utils.translation import gettext as _
 
@@ -97,12 +100,39 @@ def resolve_key(*, key: str) -> str:
 
     Return unknown names unchanged so normal lookup can report them as missing.
     """
+    return resolve_keys(keys=[key])[key]
+
+
+def resolve_keys(*, keys: Sequence[str]) -> dict[str, str]:
+    """
+    Return each supplied name and its canonical key, resolving aliases against one catalog read.
+
+    Leave unknown names unchanged for the caller's normal lookup error.
+    """
+    aliases = _get_key_aliases()
+    return {key: aliases.get(key, key) for key in keys}
+
+
+@cache
+def _get_key_aliases() -> dict[str, str]:
+    """
+    Index declared aliases without retaining provider instances or translated definitions.
+    """
     from django_gc.conf import get_setting_definitions
 
-    for definition in get_setting_definitions():
-        if key in definition.previous_keys:
-            return str(definition.key)
-    return key
+    return {
+        previous_key: str(definition.key)
+        for definition in get_setting_definitions()
+        for previous_key in definition.previous_keys
+    }
+
+
+@receiver(setting_changed, dispatch_uid='django_gc.registry.clear_key_aliases')
+def _clear_key_aliases(**_kwargs: object) -> None:
+    """
+    Clear the alias index when Django changes or restores settings used by the catalog.
+    """
+    _get_key_aliases.cache_clear()
 
 
 def get_provider(*, key: str) -> ConfigurationProvider | None:

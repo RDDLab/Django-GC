@@ -3,7 +3,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Version: 1.1.6](https://img.shields.io/badge/version-1.1.6-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.1.6)
+[![Version: 1.2.7](https://img.shields.io/badge/version-1.2.7-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.2.7)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json&style=for-the-badge)](https://docs.astral.sh/ruff)
 [![pyrefly](https://img.shields.io/endpoint?url=https://pyrefly.org/badge.json&style=for-the-badge)](https://pyrefly.org)
 [![PyPI](https://img.shields.io/pypi/v/django-gc?style=for-the-badge)](https://pypi.org/project/django-gc/)
@@ -35,7 +35,7 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 - **Code-declared keys** — categories and definitions live in Django settings and are synchronized by `initialize_global_configs`.
 - **Typed values** — strings, numbers, dates, arrays, choices, JSON, UUID, and optional secure secrets.
 - **Targeted cache updates** — saving one setting refreshes only its typed cache entry.
-- **Full recovery snapshot** — a miss in a shared cache rebuilds the snapshot.
+- **Full recovery snapshot** — the runtime service reads requested keys together and rebuilds the five-minute snapshot on a miss.
 - **Direct database reads** — local-memory and dummy caches use current values from the database.
 - **Stock Django Admin** — edit values with standard `ModelAdmin` and Django's built-in change history.
 - **Optional Celery** — periodic full snapshot refresh.
@@ -51,7 +51,7 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 ## Installation
 
 ```bash
-pip install 'django-gc>=1.1.6'
+pip install 'django-gc>=1.2.7'
 ```
 
 ```python
@@ -108,15 +108,18 @@ python manage.py initialize_global_configs
 After Django has initialized, use the runtime API from application code.
 
 ```python
-from django_gc import get_value, set_typed_value
+from django_gc import set_typed_value
+from django_gc.services import GlobalConfigService
 
-enabled = get_value("platform.maintenance_enabled")
-set_typed_value(key="platform.maintenance_enabled", value=True)
+config = GlobalConfigService()
+enabled = config.get_value(SettingKey.MAINTENANCE_ENABLED)
+values = config.get_values(SettingKey.MAINTENANCE_ENABLED)
+set_typed_value(key=SettingKey.MAINTENANCE_ENABLED, value=True)
 ```
 
 ## Documentation
 
-[Getting started](https://django-gc.rdd-lab.com/docs/getting-started/) · [Upgrade and operations](https://django-gc.rdd-lab.com/docs/operations/) · [Documentation deployment](.github/docs/README.md)
+[Getting started](https://django-gc.rdd-lab.com/docs/getting-started/) · [Upgrade and operations](https://django-gc.rdd-lab.com/docs/operations/) · [Documentation versions](docs/README.md) · [Documentation deployment](.github/docs/README.md)
 
 После создания схемы и при обновлении definitions выполните `uv run python manage.py initialize_global_configs`. Миграции не создают категории и значения GC. Существующие значения сохраняются.
 

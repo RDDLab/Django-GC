@@ -4,9 +4,27 @@ All notable changes to **Django-GC** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.7] — 2026-12-11
+
+### Added
+
+- Export `GlobalConfigService` and `get_values(*keys)` for typed batch reads through the same runtime
+  service as `get_value(key)`. The service continues to accept `keys=[...]` and `use_cache=False`.
+
 ### Changed
 
+- Cache every declared setting and the snapshot marker for 300 seconds. A shared-cache lookup reads
+  only the requested keys in one call. If any entry is missing, rebuild the full snapshot under the
+  existing lease and retry the requested keys. Existing entries written without a TTL are refreshed on read.
+- Resolve legacy names through a cached alias index. Rebuild the index when Django settings change.
 - Serve deployed documentation on the internal port 8080 of the container on `docs_net`.
+- Serve the first version in the documentation version list in production and local preview.
+  Keep one set of English and Russian guides per release.
+
+### Fixed
+
+- Reuse a concurrent refill only after a full snapshot publication. Updating one setting separately
+  cannot satisfy a full refresh requested by a cache miss.
 
 ## [1.1.6] — 2026-11-26
 
@@ -106,6 +124,7 @@ All notable changes to **Django-GC** are documented in this file.
 [1.0.2]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.2
 [1.0.1]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.1
 
-[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.6...HEAD
+[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...HEAD
+[1.2.7]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.6...1.2.7
 [1.1.6]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.5...1.1.6
 [1.1.5]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.4...1.1.5

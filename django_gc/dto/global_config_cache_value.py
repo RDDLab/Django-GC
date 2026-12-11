@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from django_gc.enums import SettingType
@@ -15,3 +15,4 @@ class GlobalConfigCacheValueDTO:
 
     value: Any
     value_type: SettingType
+    has_expiry: bool = field(default_factory=lambda: True, init=False, repr=False, compare=False)

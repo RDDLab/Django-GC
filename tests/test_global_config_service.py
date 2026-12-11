@@ -1,7 +1,11 @@
+from dataclasses import replace
+from unittest.mock import patch
+
 from django.core.cache import cache
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
+from django_gc.conf import get_setting_definitions
 from django_gc.dto import GlobalConfigCacheValueDTO
 from django_gc.enums import SettingType
 from django_gc.exceptions import (
@@ -12,6 +16,7 @@ from django_gc.exceptions import (
     GlobalConfigSnapshotIncompleteError,
 )
 from django_gc.models import GlobalConfig
+from django_gc.registry import resolve_key
 from django_gc.services import GlobalConfigService
 from tests.crypto import encrypt_text
 from tests.definitions import TEST_DEFINITIONS
@@ -19,6 +24,7 @@ from tests.fakes import FakeCacheBackend, FakeLock
 
 PAGINATION_KEY = 'platform.pagination_size'
 SECRET_KEY = 'auth.secret_token'
+OPTIONAL_KEY = 'platform.optional_note'
 
 
 class GlobalConfigServiceTestCase(TestCase):
@@ -51,7 +57,10 @@ class GlobalConfigServiceTestCase(TestCase):
         """
         Build the complete typed entry set and readiness marker used to simulate a successful publication.
         """
-        values: dict[str, object] = {GlobalConfigService.SNAPSHOT_READY_CACHE_KEY: True}
+        values: dict[str, object] = {
+            GlobalConfigService.SNAPSHOT_READY_CACHE_KEY: True,
+            GlobalConfigService.SNAPSHOT_GENERATION_CACHE_KEY: 'published-generation'
+        }
         values.update(
             {
                 self.service.build_cache_key(key=item.key): GlobalConfigCacheValueDTO(
@@ -73,7 +82,144 @@ class GlobalConfigServiceTestCase(TestCase):
         value = service.get_value(key=PAGINATION_KEY)
 
         self.assertEqual(value, 42)
+        self.assertEqual(backend.get_calls, [key])
+        self.assertEqual(backend.get_many_calls, [])
         self.assertEqual(backend.lock.acquire_count, 0)
+
+    def test_warm_batch_reads_only_unique_requested_entries(self) -> None:
+        """
+        Read aliases, canonical names, ciphertext and nullable values in one cache operation.
+        """
+        alias = 'platform.page_size'
+        definitions = [
+            replace(item, previous_keys=[alias]) if item.key == PAGINATION_KEY else item
+            for item in TEST_DEFINITIONS
+        ]
+        encrypted = encrypt_text('plain-secret')
+        with override_settings(GLOBAL_CONFIG_DEFINITIONS=definitions), patch(
+            'django_gc.conf.get_setting_definitions', wraps=get_setting_definitions
+        ) as read_definitions:
+            snapshot = self.complete_snapshot()
+            pagination = self.service.build_cache_key(key=PAGINATION_KEY)
+            optional = self.service.build_cache_key(key=OPTIONAL_KEY)
+            secret = self.service.build_cache_key(key=SECRET_KEY)
+            snapshot[pagination] = GlobalConfigCacheValueDTO(value=42, value_type=SettingType.INTEGER)
+            snapshot[secret] = GlobalConfigCacheValueDTO(value=encrypted, value_type=SettingType.SECURE)
+            service, backend = self.create_service(backend=FakeCacheBackend(snapshot))
+
+            with self.assertNumQueries(0):
+                result = service.get_values(alias, OPTIONAL_KEY, PAGINATION_KEY, SECRET_KEY)
+
+        self.assertEqual(result, {alias: 42, OPTIONAL_KEY: None, PAGINATION_KEY: 42, SECRET_KEY: 'plain-secret'})
+        self.assertEqual(list(result), [alias, OPTIONAL_KEY, PAGINATION_KEY, SECRET_KEY])
+        self.assertEqual(backend.get_calls, [])
+        self.assertEqual(backend.get_many_calls, [[pagination, optional, secret]])
+        self.assertEqual(backend.lock.acquire_count, 0)
+        self.assertEqual(backend.values[secret].value, encrypted)
+        read_definitions.assert_called_once_with()
+
+    def test_alias_index_tracks_django_settings_overrides(self) -> None:
+        """
+        Rebuild the alias index on entry to and exit from an override of the declared catalog.
+        """
+        alias = 'platform.page_size'
+        self.assertEqual(resolve_key(key=alias), alias)
+        definitions = [
+            replace(item, previous_keys=[alias]) if item.key == PAGINATION_KEY else item
+            for item in TEST_DEFINITIONS
+        ]
+
+        with override_settings(GLOBAL_CONFIG_DEFINITIONS=definitions):
+            self.assertEqual(resolve_key(key=alias), PAGINATION_KEY)
+
+        self.assertEqual(resolve_key(key=alias), alias)
+
+    def test_empty_batch_never_reads_cache_or_database(self) -> None:
+        """
+        Return an empty mapping without inspecting configuration storage.
+        """
+        service, backend = self.create_service()
+
+        with self.assertNumQueries(0):
+            self.assertEqual(service.get_values(), {})
+            self.assertEqual(service.get_values(keys=[], use_cache=False), {})
+
+        self.assertEqual(backend.get_calls, [])
+        self.assertEqual(backend.get_many_calls, [])
+        self.assertEqual(backend.lock.acquire_count, 0)
+
+    def test_batch_miss_publishes_all_entries_and_rereads_only_requested_batch(self) -> None:
+        """
+        After a partial hit, return the requested values from one rebuilt snapshot with five-minute entries.
+        """
+        pagination = self.service.build_cache_key(key=PAGINATION_KEY)
+        secret = self.service.build_cache_key(key=SECRET_KEY)
+        service, backend = self.create_service(backend=FakeCacheBackend({
+            pagination: GlobalConfigCacheValueDTO(value=999, value_type=SettingType.INTEGER)
+        }))
+        GlobalConfig.objects.filter(pk=PAGINATION_KEY).update(value='42')
+
+        with self.assertNumQueries(1):
+            values = service.get_values(keys=[PAGINATION_KEY, SECRET_KEY])
+
+        self.assertEqual(values, {PAGINATION_KEY: 42, SECRET_KEY: 'secret'})
+        self.assertEqual(backend.get_many_calls, [[pagination, secret], [pagination, secret]])
+        self.assertEqual(backend.lock.acquire_count, 1)
+        self.assertEqual(backend.lock.release_count, 1)
+        self.assertEqual(backend.write_timeouts, [300])
+        self.assertEqual(set(backend.mset_calls[0]), set(self.complete_snapshot()))
+
+    def test_batch_waiter_reuses_publication_without_checking_unrequested_entries(self) -> None:
+        """
+        Simulate another worker publishing the snapshot while the requesting worker acquires the lease.
+        """
+        pagination = self.service.build_cache_key(key=PAGINATION_KEY)
+        optional = self.service.build_cache_key(key=OPTIONAL_KEY)
+        snapshot = self.complete_snapshot()
+        snapshot[pagination] = GlobalConfigCacheValueDTO(value=42, value_type=SettingType.INTEGER)
+        service, backend = self.create_service()
+
+        backend.lock.on_acquire = lambda: backend.values.update(snapshot)
+        with self.assertNumQueries(0):
+            self.assertEqual(service.get_values(PAGINATION_KEY, OPTIONAL_KEY), {PAGINATION_KEY: 42, OPTIONAL_KEY: None})
+
+        self.assertEqual(backend.get_many_calls, [[pagination, optional]] * 3)
+        self.assertEqual(backend.mset_calls, [])
+        self.assertEqual(backend.lock.release_count, 1)
+
+    def test_single_setting_refill_cannot_replace_the_required_full_refresh(self) -> None:
+        """
+        Rebuild the catalog when a per-key update fills the miss while the reader waits for the lease.
+        """
+        key = self.service.build_cache_key(key=PAGINATION_KEY)
+        previous = self.complete_snapshot()
+        previous.pop(key)
+        service, backend = self.create_service(backend=FakeCacheBackend(previous))
+        backend.lock.on_acquire = lambda: backend.values.update({
+            key: GlobalConfigCacheValueDTO(value=999, value_type=SettingType.INTEGER)
+        })
+        GlobalConfig.objects.filter(pk=PAGINATION_KEY).update(value='42')
+
+        with self.assertNumQueries(1):
+            self.assertEqual(service.get_value(PAGINATION_KEY), 42)
+
+        self.assertEqual(set(backend.mset_calls[0]), set(self.complete_snapshot()))
+        self.assertNotEqual(
+            backend.values[service.SNAPSHOT_GENERATION_CACHE_KEY], previous[service.SNAPSHOT_GENERATION_CACHE_KEY]
+        )
+
+    def test_previous_typed_entry_without_expiry_forces_refresh(self) -> None:
+        """
+        Replace an entry serialized before TTL support even when its previous value was typed.
+        """
+        key = self.service.build_cache_key(key=PAGINATION_KEY)
+        old_entry = GlobalConfigCacheValueDTO(value=999, value_type=SettingType.INTEGER)
+        object.__delattr__(old_entry, 'has_expiry')
+        service, backend = self.create_service(backend=FakeCacheBackend({key: old_entry}))
+        GlobalConfig.objects.filter(pk=PAGINATION_KEY).update(value='42')
+
+        self.assertEqual(service.get_value(PAGINATION_KEY), 42)
+        self.assertEqual(backend.write_timeouts, [300])
 
     def test_refresh_value_replaces_only_changed_cache_entry(self) -> None:
         """
@@ -99,6 +245,7 @@ class GlobalConfigServiceTestCase(TestCase):
         self.assertEqual(backend.lock.release_count, 1)
         self.assertEqual(len(backend.mset_calls), 1)
         self.assertEqual(set(backend.mset_calls[0]), {changed_key})
+        self.assertEqual(backend.write_timeouts, [300])
 
     def test_cache_miss_refreshes_all_values_and_retries(self) -> None:
         """
@@ -135,6 +282,7 @@ class GlobalConfigServiceTestCase(TestCase):
         self.assertEqual(refreshed_count, GlobalConfig.objects.count())
         self.assertEqual(backend.values['global-config:platform.pagination_size'].value, 25)
         self.assertIs(backend.values['global-config:snapshot-ready'], True)
+        self.assertIsInstance(backend.values['global-config:snapshot-generation'], str)
 
     def test_secure_value_stays_encrypted_in_cache(self) -> None:
         """
@@ -208,7 +356,8 @@ class GlobalConfigServiceTestCase(TestCase):
         lock = FakeLock()
         snapshot = self.complete_snapshot()
         snapshot[key] = GlobalConfigCacheValueDTO(value=25, value_type=SettingType.INTEGER)
-        backend = FakeCacheBackend(snapshot, lock=lock)
+        backend = FakeCacheBackend(lock=lock)
+        lock.on_acquire = lambda: backend.values.update(snapshot)
         service, _ = self.create_service(backend=backend)
 
         refreshed_count = service.refresh_cache(requested_cache_key=key)
@@ -253,7 +402,8 @@ class GlobalConfigServiceTestCase(TestCase):
         lock = FakeLock(is_acquired=False)
         snapshot = self.complete_snapshot()
         snapshot[key] = GlobalConfigCacheValueDTO(value=25, value_type=SettingType.INTEGER)
-        backend = FakeCacheBackend(snapshot, lock=lock)
+        backend = FakeCacheBackend(lock=lock)
+        lock.on_acquire = lambda: backend.values.update(snapshot)
         service, _ = self.create_service(backend=backend)
 
         refreshed_count = service.refresh_cache(requested_cache_key=key)

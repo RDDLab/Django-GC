@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +16,21 @@ def get_value(key: str | StrEnum, *, use_cache: bool = True) -> Any:
     from django_gc.services.global_config_service import GlobalConfigService
 
     return GlobalConfigService().get_value(key=key, use_cache=use_cache)
+
+
+def get_values(
+    *setting_keys: str | StrEnum, keys: Sequence[str | StrEnum] | None = None, use_cache: bool = True
+) -> dict[str, Any]:
+    """
+    Return typed values keyed by the supplied canonical names or aliases.
+
+    Pass keys positionally or via keys=. A shared-cache read fetches the requested entries in one operation
+    and retries after a full refresh on a miss. Without a shared cache or with use_cache=False, read the rows
+    in one query.
+    """
+    from django_gc.services.global_config_service import GlobalConfigService
+
+    return GlobalConfigService().get_values(*setting_keys, keys=keys, use_cache=use_cache)
 
 
 def set_value(key: str | StrEnum, value: Any) -> 'GlobalConfig':

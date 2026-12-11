@@ -23,12 +23,11 @@ from django_gc.exceptions import (
     GlobalConfigValueError,
 )
 from django_gc.models import GlobalConfig
-from django_gc.registry import resolve_key
+from django_gc.registry import resolve_key, resolve_keys
 from django_gc.services.cache import CacheBackend, CacheLock
 from django_gc.singleton import Singleton
 from django_gc.utils import is_bool
 
-_CACHE_MISS = object()
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +40,9 @@ class GlobalConfigService(Singleton):
 
     CACHE_KEY_TEMPLATE = 'global-config:{key}'
     SNAPSHOT_READY_CACHE_KEY = 'global-config:snapshot-ready'
+    SNAPSHOT_GENERATION_CACHE_KEY = 'global-config:snapshot-generation'
     REFRESH_LOCK_CACHE_KEY = 'global-config:refresh-lock'
+    CACHE_TTL_SECONDS = 300
     REFRESH_LOCK_TIMEOUT_SECONDS = 30
     REFRESH_LOCK_BLOCKING_TIMEOUT_SECONDS = 35
 
@@ -59,53 +60,60 @@ class GlobalConfigService(Singleton):
         """
         Return the typed value for a canonical key or a declared alias.
 
-        Bypass the cache with use_cache=False or when the backend cannot hold a shared snapshot.
-        A miss in a shared cache rebuilds the snapshot before retrying the lookup.
+        A cache miss rebuilds the snapshot before retrying this key. Use use_cache=False to read the database.
         """
-        key = resolve_key(key=str(key))
-        if not use_cache or not self._cache.is_shared:
-            config = GlobalConfig.objects.filter(pk=str(key)).first()
-            if config is None:
-                raise GlobalConfigNotFoundError(key=str(key))
-            parsed = self._parse_value(config=config)
-            return self._resolve_cache_value(
-                key=str(key),
-                cached_value=GlobalConfigCacheValueDTO(value=parsed, value_type=SettingType(config.value_type))
-            )
-        cache_key = self.build_cache_key(key=key)
-        cached_value = self._get_cache_value(cache_key=cache_key)
-        if isinstance(cached_value, GlobalConfigCacheValueDTO):
-            return self._resolve_cache_value(key=str(key), cached_value=cached_value)
+        return self.get_values(key, use_cache=use_cache)[str(key)]
 
-        self.refresh_cache(requested_cache_key=cache_key)
-
-        cached_value = self._get_cache_value(cache_key=cache_key)
-        if not isinstance(cached_value, GlobalConfigCacheValueDTO):
-            raise GlobalConfigNotFoundError(key=str(key))
-        return self._resolve_cache_value(key=str(key), cached_value=cached_value)
-
-    def get_values(self, *, keys: Sequence[str], use_cache: bool = True) -> dict[str, Any]:
+    def get_values(
+        self, *setting_keys: str | StrEnum, keys: Sequence[str | StrEnum] | None = None, use_cache: bool = True
+    ) -> dict[str, Any]:
         """
-        Return typed values keyed by the supplied names, including any aliases.
+        Read the supplied keys together and return typed values by the supplied names, including aliases.
 
-        Fresh reads and backends without shared storage fetch all canonical rows in a single query in the
-        caller's database transaction. Raise GlobalConfigNotFoundError when a requested row is missing.
+        With shared caching, read only the requested entries, rebuild the full snapshot once if any entry
+        misses, and retry the request. Without shared caching or with use_cache=False, fetch the rows in
+        one query in the caller's transaction. Raise GlobalConfigNotFoundError for a missing setting.
         """
+        if keys is not None and setting_keys:
+            raise TypeError('Pass GlobalConfig keys positionally or via keys=.')
+        names = setting_keys if keys is None else keys
+        if not names:
+            return {}
+
+        canonical_keys = resolve_keys(keys=[str(key) for key in names])
         if use_cache and self._cache.is_shared:
-            return {key: self.get_value(key=key) for key in keys}
-        canonical_keys = {key: resolve_key(key=key) for key in keys}
-        configs = GlobalConfig.objects.filter(pk__in=canonical_keys.values())
-        values = {
-            config.key: self._resolve_cache_value(
-                key=config.key,
-                cached_value=GlobalConfigCacheValueDTO(value=self._parse_value(config=config),
-                                                       value_type=SettingType(config.value_type))
-            ) for config in configs
-        }
-        missing = set(canonical_keys.values()).difference(values)
+            entries = self._get_shared_values(keys=list(dict.fromkeys(canonical_keys.values())))
+        else:
+            configs = GlobalConfig.objects.only('key', 'value', 'value_type', 'nullable').filter(
+                pk__in=canonical_keys.values()
+            )
+            entries = {
+                config.key: GlobalConfigCacheValueDTO(
+                    value=self._parse_value(config=config), value_type=SettingType(config.value_type)
+                )
+                for config in configs
+            }
+        missing = set(canonical_keys.values()).difference(entries)
         if missing:
             raise GlobalConfigNotFoundError(key=sorted(missing)[0])
+
+        values = {
+            key: self._resolve_cache_value(key=key, cached_value=entry)
+            for key, entry in entries.items()
+        }
         return {key: values[canonical] for key, canonical in canonical_keys.items()}
+
+    def _get_shared_values(self, *, keys: list[str]) -> dict[str, GlobalConfigCacheValueDTO]:
+        """
+        Read the canonical keys from the shared cache and retry once after a full refresh on a miss.
+        """
+        cache_keys = {self.CACHE_KEY_TEMPLATE.format(key=key): key for key in keys}
+        requested_cache_keys = list(cache_keys)
+        entries = self._read_cache_values(cache_keys=requested_cache_keys)
+        if len(entries) != len(requested_cache_keys):
+            self.refresh_cache(requested_cache_keys=requested_cache_keys)
+            entries = self._read_cache_values(cache_keys=requested_cache_keys)
+        return {cache_keys[cache_key]: entry for cache_key, entry in entries.items()}
 
     def refresh_value(self, key: str | StrEnum) -> None:
         """
@@ -135,6 +143,7 @@ class GlobalConfigService(Singleton):
                     )
                 },
                 lock=lock,
+                timeout=self.CACHE_TTL_SECONDS
             )
         finally:
             try:
@@ -142,23 +151,31 @@ class GlobalConfigService(Singleton):
             except GlobalConfigLockNotOwnedError:
                 logger.warning({'message': 'GlobalConfig refresh lock expired before release.', 'data': {}})
 
-    def refresh_cache(self, requested_cache_key: str | None = None) -> int:
+    def refresh_cache(
+        self, requested_cache_key: str | None = None, *, requested_cache_keys: Sequence[str] = ()
+    ) -> int:
         """
         Rebuild the full cache snapshot under the refresh lock and return the number of settings written.
 
-        When requested_cache_key is supplied, reuse a complete snapshot containing that entry if another
-        worker publishes it while this call waits. Return zero on reuse or when there is no shared cache.
+        For a lookup, reuse a snapshot containing the requested entries if another worker publishes it
+        while this call waits. Return zero on reuse or when there is no shared cache.
         """
         if not self._cache.is_shared:
             return 0
+        requested = list(dict.fromkeys(requested_cache_keys))
+        if requested_cache_key is not None and requested_cache_key not in requested:
+            requested.append(requested_cache_key)
+        previous_generation: object = self._cache.get(key=self.SNAPSHOT_GENERATION_CACHE_KEY) if requested else None
         lock = self._cache.get_lock(key=self.REFRESH_LOCK_CACHE_KEY, timeout=self.REFRESH_LOCK_TIMEOUT_SECONDS)
         acquired = lock.acquire(blocking=True, blocking_timeout=self.REFRESH_LOCK_BLOCKING_TIMEOUT_SECONDS)
         if not acquired:
-            return self._handle_refresh_lock_timeout(requested_cache_key=requested_cache_key)
+            return self._handle_refresh_lock_timeout(
+                requested_cache_keys=requested, previous_generation=previous_generation
+            )
 
         try:
-            if requested_cache_key is not None and self._is_requested_snapshot_available(
-                requested_cache_key=requested_cache_key
+            if requested and self._is_requested_snapshot_available(
+                requested_cache_keys=requested, previous_generation=previous_generation
             ):
                 return 0
             return self._refresh_cache_locked(lock=lock)
@@ -168,30 +185,32 @@ class GlobalConfigService(Singleton):
             except GlobalConfigLockNotOwnedError:
                 logger.warning({'message': 'GlobalConfig refresh lock expired before release.', 'data': {}})
 
-    def _handle_refresh_lock_timeout(self, requested_cache_key: str | None) -> int:
+    def _handle_refresh_lock_timeout(
+        self, *, requested_cache_keys: list[str], previous_generation: object
+    ) -> int:
         """
-        Return zero when an acceptable snapshot is available after a lock wait times out.
-
-        When a caller requested a specific cache key, require that entry as well. Raise
-        GlobalConfigRefreshLockTimeoutError if the required snapshot is unavailable.
+        Reuse a published snapshot after a lock timeout if it contains all requested cache entries.
         """
         logger.warning({'message': 'GlobalConfig refresh lock wait timed out.', 'data': {}})
-        if requested_cache_key is None and self.is_cache_ready():
-            return 0
-        if requested_cache_key is not None and self._is_requested_snapshot_available(
-            requested_cache_key=requested_cache_key
-        ):
+        if requested_cache_keys:
+            if self._is_requested_snapshot_available(
+                requested_cache_keys=requested_cache_keys, previous_generation=previous_generation
+            ):
+                return 0
+        elif self.is_cache_ready():
             return 0
         raise GlobalConfigRefreshLockTimeoutError()
 
-    def _is_requested_snapshot_available(self, requested_cache_key: str) -> bool:
+    def _is_requested_snapshot_available(
+        self, *, requested_cache_keys: list[str], previous_generation: object
+    ) -> bool:
         """
-        Check that the requested entry uses the current typed format and that the full snapshot is ready.
+        Reuse a new full publication containing the requested entries, excluding single-setting updates.
         """
-        cached_value = self._get_cache_value(cache_key=requested_cache_key)
-        if cached_value is _CACHE_MISS:
+        generation: object = self._cache.get(key=self.SNAPSHOT_GENERATION_CACHE_KEY)
+        if not isinstance(generation, str) or generation == previous_generation:
             return False
-        return self.is_cache_ready()
+        return len(self._read_cache_values(cache_keys=requested_cache_keys)) == len(requested_cache_keys)
 
     def _refresh_cache_locked(self, lock: CacheLock) -> int:
         """
@@ -210,13 +229,14 @@ class GlobalConfigService(Singleton):
             raise GlobalConfigSnapshotIncompleteError(missing_keys=missing_keys)
 
         values: dict[str, Any] = {
-            self.build_cache_key(key=config.key): GlobalConfigCacheValueDTO(
+            self.CACHE_KEY_TEMPLATE.format(key=config.key): GlobalConfigCacheValueDTO(
                 value=self._parse_value(config=config), value_type=SettingType(config.value_type)
             )
             for config in configs
         }
         values[self.SNAPSHOT_READY_CACHE_KEY] = True
-        self._cache.set_many_if_lock_owned(values=values, lock=lock)
+        values[self.SNAPSHOT_GENERATION_CACHE_KEY] = uuid.uuid4().hex
+        self._cache.set_many_if_lock_owned(values=values, lock=lock, timeout=self.CACHE_TTL_SECONDS)
         return len(configs)
 
     def is_cache_ready(self) -> bool:
@@ -232,22 +252,22 @@ class GlobalConfigService(Singleton):
         if marker is not True:
             return False
 
-        cache_keys = [self.build_cache_key(key=key) for key in sorted(get_required_setting_keys())]
-        cached_values = self._cache.get_many(keys=cache_keys)
-        return len(cached_values) == len(cache_keys) and all(
-            isinstance(value, GlobalConfigCacheValueDTO) for value in cached_values.values()
-        )
+        cache_keys = [self.CACHE_KEY_TEMPLATE.format(key=key) for key in sorted(get_required_setting_keys())]
+        return len(self._read_cache_values(cache_keys=cache_keys)) == len(cache_keys)
 
-    def _get_cache_value(self, cache_key: str) -> GlobalConfigCacheValueDTO | object:
+    def _read_cache_values(self, *, cache_keys: list[str]) -> dict[str, GlobalConfigCacheValueDTO]:
         """
-        Read an entry only if it uses the current typed format.
-
-        Treat legacy entries as misses because their representation may contain a decrypted secret.
+        Read the requested entries and ignore legacy entries written without a TTL.
         """
-        cached_value: Any = self._cache.get(key=cache_key, default=_CACHE_MISS)
-        if not isinstance(cached_value, GlobalConfigCacheValueDTO):
-            return _CACHE_MISS
-        return cached_value
+        if len(cache_keys) == 1:
+            cache_key = cache_keys[0]
+            cached = {cache_key: self._cache.get(key=cache_key)}
+        else:
+            cached = self._cache.get_many(keys=cache_keys)
+        return {
+            key: value for key, value in cached.items()
+            if isinstance(value, GlobalConfigCacheValueDTO) and getattr(value, 'has_expiry', False)
+        }
 
     @classmethod
     def _resolve_cache_value(cls, key: str, cached_value: GlobalConfigCacheValueDTO) -> Any:
@@ -293,7 +313,7 @@ class GlobalConfigService(Singleton):
         Call this inside the caller's transaction. Raise GlobalConfigNotFoundError if any requested setting
         is absent.
         """
-        keys = [resolve_key(key=key) for key in keys]
+        keys = list(resolve_keys(keys=keys).values())
         locked_keys = set(
             GlobalConfig.objects.select_for_update().filter(pk__in=keys).order_by('pk').values_list('pk', flat=True)
         )

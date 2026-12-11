@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 from django_gc.exceptions import GlobalConfigLockNotOwnedError
@@ -9,8 +10,12 @@ class FakeLock:
     Simulate acquiring, expiring and releasing the cache refresh lease without waiting on a backend.
     """
 
-    def __init__(self, is_acquired: bool = True, lose_ownership_before_publish: bool = False) -> None:
+    def __init__(
+        self, is_acquired: bool = True, lose_ownership_before_publish: bool = False,
+        on_acquire: Callable[[], None] | None = None
+    ) -> None:
         self.is_acquired = is_acquired
+        self.on_acquire = on_acquire
         self.lose_ownership_before_publish = lose_ownership_before_publish
         self.is_owned = False
         self.acquire_count = 0
@@ -24,6 +29,8 @@ class FakeLock:
         Record the acquisition attempt and return the configured outcome.
         """
         self.acquire_count += 1
+        if self.on_acquire is not None:
+            self.on_acquire()
         self.is_owned = self.is_acquired
         return self.is_acquired
 
@@ -56,6 +63,7 @@ class FakeCacheBackend:
         self.get_calls: list[str] = []
         self.get_many_calls: list[list[str]] = []
         self.mset_calls: list[dict[str, Any]] = []
+        self.write_timeouts: list[int] = []
 
     def get(self, key: str, default: Any = None) -> Any:
         """
@@ -71,11 +79,12 @@ class FakeCacheBackend:
         self.get_many_calls.append(keys)
         return {key: self.values[key] for key in keys if key in self.values}
 
-    def set_many(self, values: dict[str, Any]) -> None:
+    def set_many(self, values: dict[str, Any], *, timeout: int) -> None:
         """
         Record a snapshot write and merge the supplied entries into the in-memory cache.
         """
         self.mset_calls.append(values)
+        self.write_timeouts.append(timeout)
         self.values.update(values)
 
     def delete(self, key: str) -> None:
@@ -90,7 +99,7 @@ class FakeCacheBackend:
         """
         return self.lock
 
-    def set_many_if_lock_owned(self, values: dict[str, Any], lock: FakeLock | CacheLock) -> None:
+    def set_many_if_lock_owned(self, values: dict[str, Any], lock: FakeLock | CacheLock, *, timeout: int) -> None:
         """
         Publish the entries only if the fake lease remains owned at the time of publication.
         """
@@ -99,4 +108,4 @@ class FakeCacheBackend:
             fake_lock.is_owned = False
         if not fake_lock.still_owned():
             raise GlobalConfigLockNotOwnedError()
-        self.set_many(values=values)
+        self.set_many(values=values, timeout=timeout)

@@ -194,7 +194,8 @@ class GlobalConfigService(Singleton):
         logger.warning({'message': 'GlobalConfig refresh lock wait timed out.', 'data': {}})
         if requested_cache_keys:
             if self._is_requested_snapshot_available(
-                requested_cache_keys=requested_cache_keys, previous_generation=previous_generation
+                requested_cache_keys=requested_cache_keys,
+                previous_generation=previous_generation
             ):
                 return 0
         elif self.is_cache_ready():

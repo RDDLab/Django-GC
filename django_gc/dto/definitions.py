@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -25,6 +26,7 @@ class SettingDefinition:
 
     Use previous_keys to identify eligible source rows when initializing a missing canonical key. Existing
     values take precedence over defaults and aliases.
+    A value_converter can translate an existing stored value to the declared format during initialization.
     """
 
     key: str | StrEnum
@@ -38,3 +40,4 @@ class SettingDefinition:
     is_always_update: bool = False
 
     previous_keys: list[str] = field(default_factory=list)
+    value_converter: Callable[[str | None], str | None] | None = None

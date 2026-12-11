@@ -205,16 +205,16 @@ msgid "Correct the form errors first."
 msgstr "Сначала исправьте ошибки формы."
 
 #: management/commands/initialize_global_configs.py:20
-msgid "Initialize project and provider settings while preserving existing values."
-msgstr "Инициализировать настройки проекта и подключённых библиотек с сохранением существующих значений."
+msgid "Initialize project and provider settings and apply declared value conversions."
+msgstr "Инициализировать настройки проекта и подключённых библиотек и применить объявленные преобразования значений."
 
 #: management/commands/initialize_global_configs.py:44
 msgid "GlobalConfig tables are missing. Run python manage.py migrate --skip-checks first."
 msgstr "Таблицы GlobalConfig отсутствуют. Сначала выполните python manage.py migrate --skip-checks."
 
 #: management/commands/initialize_global_configs.py:46
-msgid "GlobalConfig settings initialized. Existing values were preserved."
-msgstr "Настройки GlobalConfig инициализированы. Существующие значения сохранены."
+msgid "GlobalConfig settings initialized."
+msgstr "Настройки GlobalConfig инициализированы."
 
 #: models/global_config.py:24
 msgid "Value type"

@@ -3,7 +3,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Version: 1.2.8](https://img.shields.io/badge/version-1.2.8-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.2.8)
+[![Version: 1.2.9](https://img.shields.io/badge/version-1.2.9-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.2.9)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json&style=for-the-badge)](https://docs.astral.sh/ruff)
 [![pyrefly](https://img.shields.io/endpoint?url=https://pyrefly.org/badge.json&style=for-the-badge)](https://pyrefly.org)
 [![PyPI](https://img.shields.io/pypi/v/django-gc?style=for-the-badge)](https://pypi.org/project/django-gc/)
@@ -52,7 +52,7 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 ## Installation
 
 ```bash
-pip install 'django-gc>=1.2.8'
+pip install 'django-gc>=1.2.9'
 ```
 
 ```python

@@ -28,8 +28,9 @@ class InitializeGlobalConfigsCommandTestCase(TestCase):
         """
         command = Command()
         expected_descriptions = {
-            'en': 'Initialize project and provider settings while preserving existing values.',
-            'ru': 'Инициализировать настройки проекта и подключённых библиотек с сохранением существующих значений.',
+            'en': 'Initialize project and provider settings and apply declared value conversions.',
+            'ru': 'Инициализировать настройки проекта и подключённых библиотек '
+                  'и применить объявленные преобразования значений.',
         }
         for language, description in expected_descriptions.items():
             with self.subTest(language=language), override(language):

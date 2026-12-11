@@ -4,6 +4,15 @@ All notable changes to **Django-GC** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.9] — 2026-12-11
+
+### Added
+
+- Attach an optional `value_converter` to a project or provider `SettingDefinition` to convert a stored
+  value during `initialize_global_configs`. The conversion and metadata changes commit together, provider
+  validation and write rules still apply, and the cache refreshes after commit. This supports changes to
+  choice types and to the contents of stored JSON without a separate project command.
+
 ## [1.2.8] — 2026-12-11
 
 ### Added
@@ -135,7 +144,8 @@ All notable changes to **Django-GC** are documented in this file.
 [1.0.2]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.2
 [1.0.1]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.1
 
-[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.8...HEAD
+[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.9...HEAD
+[1.2.9]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.6...1.2.7
 [1.1.6]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.5...1.1.6

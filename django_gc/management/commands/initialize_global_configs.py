@@ -13,11 +13,11 @@ class Command(BaseCommand):
     """
     Synchronize settings and categories declared by the project and its providers.
 
-    Preserve existing values. Skip system checks for this command so the settings can be initialized before
-    checks that depend on them.
+    Preserve existing values or apply declared conversions. Skip system checks so the settings can be
+    initialized before checks that depend on them.
     """
 
-    help = gettext_noop('Initialize project and provider settings while preserving existing values.')
+    help = gettext_noop('Initialize project and provider settings and apply declared value conversions.')
     requires_system_checks: Literal['__all__'] | list[str] | tuple[str, ...] = []
 
     @override
@@ -43,4 +43,4 @@ class Command(BaseCommand):
         if not all(table_exists(table_name=table) for table in tables):
             raise CommandError(_('GlobalConfig tables are missing. Run python manage.py migrate --skip-checks first.'))
         GlobalConfigInitializationService().initialize()
-        self.stdout.write(self.style.SUCCESS(_('GlobalConfig settings initialized. Existing values were preserved.')))
+        self.stdout.write(self.style.SUCCESS(_('GlobalConfig settings initialized.')))

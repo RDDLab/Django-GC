@@ -1,4 +1,5 @@
 from ast import literal_eval
+from collections.abc import Callable
 from typing import Any, ClassVar
 
 from django.db import transaction
@@ -8,6 +9,7 @@ from django.utils.translation import gettext as _
 from django_gc.conf import encrypt_value, get_category_definitions, get_setting_definitions, suppress_cache_refresh
 from django_gc.dto import SettingDefinition
 from django_gc.enums import SettingType
+from django_gc.exceptions import GlobalConfigValueError
 from django_gc.models import GlobalConfig, GlobalConfigCategory
 from django_gc.singleton import Singleton
 from django_gc.utils import table_exists
@@ -18,7 +20,7 @@ class GlobalConfigInitializationService(Singleton):
     Synchronize code-declared categories and settings with the database.
 
     Explicit initialization creates missing rows and updates managed metadata while preserving values
-    already in use.
+    already in use, or converting them when explicitly declared.
     """
 
     ARRAY_TYPES: ClassVar[frozenset[SettingType]] = frozenset(
@@ -71,8 +73,8 @@ class GlobalConfigInitializationService(Singleton):
         """
         Lock existing settings, update their managed metadata and insert missing keys.
 
-        Reuse declared previous values when the canonical key is absent. Reject conflicting values or
-        previous rows with a different type.
+        Reuse declared previous values when the canonical key is absent. Require previous rows to agree on
+        their value and type. A converter can translate that value to a new type.
         """
         existing_configs: dict[str, GlobalConfig] = {
             config.key: config
@@ -95,7 +97,8 @@ class GlobalConfigInitializationService(Singleton):
                 if previous:
                     if any(row.value != previous[0].value for row in previous[1:]):
                         raise ValueError(f'Conflicting previous values for GlobalConfig key {item.key!s}.')
-                    if any(row.value_type != item.value_type for row in previous):
+                    source_type = item.value_type if item.value_converter is None else previous[0].value_type
+                    if any(row.value_type != source_type for row in previous):
                         raise ValueError(f'Previous value type differs for GlobalConfig key {item.key!s}.')
                 new_configs.append(self._build_config(
                     item=item, category=category, previous=previous[0] if previous else None
@@ -114,9 +117,9 @@ class GlobalConfigInitializationService(Singleton):
         """
         Build an unsaved settings row from a definition and its category.
 
-        Reuse the raw value from a previous row when provided. Otherwise, prepare the default for storage.
+        Reuse or convert the raw value from a previous row. Otherwise, prepare the default for storage.
         """
-        return GlobalConfig(
+        config = GlobalConfig(
             key=str(item.key),
             description=item.description,
             value=previous.value if previous is not None else cls._prepare_default_value(item=item),
@@ -127,15 +130,19 @@ class GlobalConfigInitializationService(Singleton):
             variables=item.variables,
             is_always_update=item.is_always_update,
         )
+        if previous is not None and item.value_converter is not None:
+            cls._convert_value(config=config, converter=item.value_converter, source_type=previous.value_type)
+        return config
 
     @classmethod
     def _update_metadata(cls, config: GlobalConfig, item: SettingDefinition, category: GlobalConfigCategory) -> None:
         """
-        Update the fields managed by the active definition and leave the stored value intact.
+        Update the managed fields and apply any declared conversion to the stored value.
 
         Replace choice options only for choice types with is_always_update enabled. Save when a managed
         field actually changes.
         """
+        source_type = config.value_type
         if item.is_always_update and item.value_type in cls.CHOICE_TYPES:
             variables = item.variables
         else:
@@ -155,9 +162,43 @@ class GlobalConfigInitializationService(Singleton):
                 setattr(config, field_name, value)
                 changed_fields.append(field_name)
 
+        if item.value_converter is not None:
+            previous_value = config.value
+            cls._convert_value(config=config, converter=item.value_converter, source_type=source_type)
+            if config.value != previous_value:
+                changed_fields.append('value')
+
         if changed_fields:
             config.updated_at = timezone.now()
             config.save(update_fields=[*changed_fields, 'updated_at'])
+
+    @classmethod
+    def _convert_value(
+        cls, *, config: GlobalConfig, converter: Callable[[str | None], str | None], source_type: int
+    ) -> None:
+        """
+        Convert an existing raw value and check its representation under the declared type.
+
+        For an alias import or a type-only conversion, apply the owner rules that model.save() applies
+        when the raw value of an existing row changes.
+        """
+        from django_gc.registry import GlobalConfigRegistryService
+        from django_gc.services.global_config_service import GlobalConfigService
+
+        if SettingType.SECURE in {source_type, config.value_type}:
+            raise ValueError(f'GlobalConfig value converters do not support SECURE settings ({config.key}).')
+        previous_value = config.value
+        try:
+            converted = converter(previous_value)
+        except ValueError as error:
+            raise GlobalConfigValueError(key=config.key, value_type=config.value_type) from error
+        if converted is not None and not isinstance(converted, str):
+            raise GlobalConfigValueError(key=config.key, value_type=config.value_type)
+
+        config.value = converted
+        typed_value = GlobalConfigService.parse_value(config=config)
+        if config._state.adding or (converted == previous_value and source_type != config.value_type):
+            GlobalConfigRegistryService().validate_change(key=config.key, value=typed_value)
 
     @classmethod
     def _prepare_default_value(cls, item: SettingDefinition) -> Any:

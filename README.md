@@ -3,7 +3,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Version: 1.2.7](https://img.shields.io/badge/version-1.2.7-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.2.7)
+[![Version: 1.2.8](https://img.shields.io/badge/version-1.2.8-blue.svg?style=for-the-badge)](https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.2.8)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json&style=for-the-badge)](https://docs.astral.sh/ruff)
 [![pyrefly](https://img.shields.io/endpoint?url=https://pyrefly.org/badge.json&style=for-the-badge)](https://pyrefly.org)
 [![PyPI](https://img.shields.io/pypi/v/django-gc?style=for-the-badge)](https://pypi.org/project/django-gc/)
@@ -33,6 +33,7 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 ## Features
 
 - **Code-declared keys** — categories and definitions live in Django settings and are synchronized by `initialize_global_configs`.
+- **Library configuration** — register library catalogs and their rules alongside project keys in `GLOBAL_CONFIG_DEFINITIONS`.
 - **Typed values** — strings, numbers, dates, arrays, choices, JSON, UUID, and optional secure secrets.
 - **Targeted cache updates** — saving one setting refreshes only its typed cache entry.
 - **Full recovery snapshot** — the runtime service reads requested keys together and rebuilds the five-minute snapshot on a miss.
@@ -51,7 +52,7 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 ## Installation
 
 ```bash
-pip install 'django-gc>=1.2.7'
+pip install 'django-gc>=1.2.8'
 ```
 
 ```python

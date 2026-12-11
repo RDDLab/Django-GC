@@ -26,9 +26,9 @@ def get_category_definitions() -> Sequence[CategoryDefinition]:
 
     Resolve provider category IDs from the project's registration without consulting the database.
     """
-    from django_gc.registry import collect_definitions
+    from django_gc.registry import GlobalConfigRegistryService
 
-    categories, _definitions = collect_definitions(
+    categories, _definitions = GlobalConfigRegistryService().collect_definitions(
         categories=getattr(settings, 'GLOBAL_CONFIG_CATEGORIES', []),
         definitions=getattr(settings, 'GLOBAL_CONFIG_DEFINITIONS', [])
     )
@@ -59,9 +59,9 @@ def get_setting_definitions() -> Sequence[SettingDefinition]:
 
     Validate ownership, category references and alias uniqueness before returning the definitions.
     """
-    from django_gc.registry import collect_definitions
+    from django_gc.registry import GlobalConfigRegistryService
 
-    _categories, definitions = collect_definitions(
+    _categories, definitions = GlobalConfigRegistryService().collect_definitions(
         categories=getattr(settings, 'GLOBAL_CONFIG_CATEGORIES', []),
         definitions=getattr(settings, 'GLOBAL_CONFIG_DEFINITIONS', [])
     )

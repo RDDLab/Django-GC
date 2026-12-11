@@ -23,7 +23,7 @@ from django_gc.exceptions import (
     GlobalConfigValueError,
 )
 from django_gc.models import GlobalConfig
-from django_gc.registry import resolve_key, resolve_keys
+from django_gc.registry import GlobalConfigRegistryService
 from django_gc.services.cache import CacheBackend, CacheLock
 from django_gc.singleton import Singleton
 from django_gc.utils import is_bool
@@ -54,7 +54,7 @@ class GlobalConfigService(Singleton):
         """
         Build the per-setting cache key after resolving any declared alias to its canonical name.
         """
-        return self.CACHE_KEY_TEMPLATE.format(key=resolve_key(key=str(key)))
+        return self.CACHE_KEY_TEMPLATE.format(key=GlobalConfigRegistryService().resolve_key(key=str(key)))
 
     def get_value(self, key: str | StrEnum, *, use_cache: bool = True) -> Any:
         """
@@ -80,7 +80,7 @@ class GlobalConfigService(Singleton):
         if not names:
             return {}
 
-        canonical_keys = resolve_keys(keys=[str(key) for key in names])
+        canonical_keys = GlobalConfigRegistryService().resolve_keys(keys=[str(key) for key in names])
         if use_cache and self._cache.is_shared:
             entries = self._get_shared_values(keys=list(dict.fromkeys(canonical_keys.values())))
         else:
@@ -124,7 +124,7 @@ class GlobalConfigService(Singleton):
         """
         if not self._cache.is_shared:
             return
-        key = resolve_key(key=str(key))
+        key = GlobalConfigRegistryService().resolve_key(key=str(key))
         lock = self._cache.get_lock(key=self.REFRESH_LOCK_CACHE_KEY, timeout=self.REFRESH_LOCK_TIMEOUT_SECONDS)
         acquired = lock.acquire(blocking=True, blocking_timeout=self.REFRESH_LOCK_BLOCKING_TIMEOUT_SECONDS)
         if not acquired:
@@ -297,7 +297,7 @@ class GlobalConfigService(Singleton):
         Resolve aliases and lock the target row before saving. Raise GlobalConfigNotFoundError if the row
         has not been initialized.
         """
-        key = resolve_key(key=str(key))
+        key = GlobalConfigRegistryService().resolve_key(key=str(key))
         config: GlobalConfig | None = GlobalConfig.objects.select_for_update().filter(pk=str(key)).first()
         if config is None:
             raise GlobalConfigNotFoundError(key=str(key))
@@ -314,7 +314,7 @@ class GlobalConfigService(Singleton):
         Call this inside the caller's transaction. Raise GlobalConfigNotFoundError if any requested setting
         is absent.
         """
-        keys = list(resolve_keys(keys=keys).values())
+        keys = list(GlobalConfigRegistryService().resolve_keys(keys=keys).values())
         locked_keys = set(
             GlobalConfig.objects.select_for_update().filter(pk__in=keys).order_by('pk').values_list('pk', flat=True)
         )
@@ -331,13 +331,12 @@ class GlobalConfigService(Singleton):
         Resolve aliases, lock the row and apply the owning provider's rules inside the transaction. Return
         the updated model after checking that the serialized value can be parsed.
         """
-        from django_gc.registry import validate_change
-
-        key = resolve_key(key=str(key))
-        config = GlobalConfig.objects.select_for_update().filter(pk=str(key)).first()
+        registry = GlobalConfigRegistryService()
+        key = registry.resolve_key(key=str(key))
+        config = GlobalConfig.objects.select_for_update().filter(pk=key).first()
         if config is None:
-            raise GlobalConfigNotFoundError(key=str(key))
-        normalized = validate_change(key=str(key), value=value)
+            raise GlobalConfigNotFoundError(key=key)
+        normalized = registry.validate_change(key=key, value=value)
         value_type = SettingType(config.value_type)
         if value_type == SettingType.JSON:
             stored = json.dumps(normalized)

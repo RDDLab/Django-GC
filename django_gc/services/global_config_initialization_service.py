@@ -167,9 +167,9 @@ class GlobalConfigInitializationService(Singleton):
         Consult the owning provider when present. Apply the storage rules for secure values, arrays and
         provider-supplied JSON.
         """
-        from django_gc.registry import get_provider
+        from django_gc.registry import GlobalConfigRegistryService
 
-        provider = get_provider(key=str(item.key))
+        provider = GlobalConfigRegistryService().get_provider(key=str(item.key))
         default = item.default_value if provider is None else provider.initial_value(
             key=str(item.key), default=item.default_value
         )

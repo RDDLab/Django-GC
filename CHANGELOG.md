@@ -4,6 +4,15 @@ All notable changes to **Django-GC** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.8] — 2026-12-11
+
+### Added
+
+- Accept `ProviderDefinition` alongside `SettingDefinition` in `GLOBAL_CONFIG_DEFINITIONS`. A single list can
+  declare project keys and attach library catalogs with their validation, permissions, editors and initialization.
+- Export `GlobalConfigRegistryService` for catalog assembly, owner lookup, alias resolution and authorization.
+  Existing `GLOBAL_CONFIG_PROVIDERS` configurations and registry function imports continue to work.
+
 ## [1.2.7] — 2026-12-11
 
 ### Added
@@ -126,7 +135,8 @@ All notable changes to **Django-GC** are documented in this file.
 [1.0.2]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.2
 [1.0.1]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.1
 
-[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...HEAD
+[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.8...HEAD
+[1.2.8]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.6...1.2.7
 [1.1.6]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.5...1.1.6
 [1.1.5]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.1.4...1.1.5

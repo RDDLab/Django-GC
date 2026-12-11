@@ -13,7 +13,7 @@ from django_gc.conf import get_category_definitions, get_setting_definitions
 from django_gc.enums import SettingType
 from django_gc.forms import GlobalConfigForm
 from django_gc.models import GlobalConfig
-from django_gc.registry import get_provider, get_providers
+from django_gc.registry import GlobalConfigRegistryService
 
 if TYPE_CHECKING:
     from django.contrib.admin.options import _FieldsetSpec
@@ -92,7 +92,7 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
         """
         visible_keys = {str(item.key) for item in get_setting_definitions()}
         can_change = self.has_change_permission(request)
-        for provider, registration in get_providers():
+        for provider, registration in GlobalConfigRegistryService().get_providers():
             if provider.has_view_permission(request=request):
                 continue
             may_change_provider = can_change and provider.has_change_permission(request=request)
@@ -114,7 +114,7 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
         config = super().get_object(request, object_id, from_field)
         if config is not None or from_field not in {None, 'key'}:
             return config
-        provider = get_provider(key=object_id)
+        provider = GlobalConfigRegistryService().get_provider(key=object_id)
         if provider is not None and not (
             (self.has_view_permission(request) and provider.has_view_permission(request=request))
             or (self.has_change_permission(request) and provider.has_change_permission(request=request))
@@ -162,7 +162,7 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
                 raise PermissionDenied
             if request.method == 'POST' and not self.has_change_permission(request, config):
                 raise PermissionDenied
-            provider = get_provider(key=config.key)
+            provider = GlobalConfigRegistryService().get_provider(key=config.key)
             if provider is not None:
                 response = provider.change_view(admin_site=self.admin_site, request=request, key=config.key)
                 if response is not None:
@@ -199,7 +199,7 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
         """
         Require both the Django Admin view grant and the owning provider's view permission for the record.
         """
-        provider = get_provider(key=obj.key) if obj is not None else None
+        provider = GlobalConfigRegistryService().get_provider(key=obj.key) if obj is not None else None
         return super().has_view_permission(request, obj) and (
             provider is None or provider.has_view_permission(request=request)
         )
@@ -213,7 +213,7 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
         """
         if obj is not None and obj.is_read_only:
             return False
-        provider = get_provider(key=obj.key) if obj is not None else None
+        provider = GlobalConfigRegistryService().get_provider(key=obj.key) if obj is not None else None
         return super().has_change_permission(request, obj) and (
             provider is None or provider.has_change_permission(request=request)
         )

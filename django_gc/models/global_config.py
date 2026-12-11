@@ -70,15 +70,16 @@ class GlobalConfig(models.Model):
             raise GlobalConfigCreationForbiddenError(
                 _('GlobalConfig setting %(key)s cannot be created or renamed manually.') % {'key': self.key}
             )
-        from django_gc.registry import get_provider, validate_change
+        from django_gc.registry import GlobalConfigRegistryService
         from django_gc.services import GlobalConfigService
 
         previous = type(self).objects.only('value', 'is_read_only').get(pk=self.pk)
         if previous.is_read_only and previous.value != self.value:
             raise PermissionDenied(_('This setting is read-only.'))
-        if previous.value != self.value and get_provider(key=self.key) is not None:
+        registry = GlobalConfigRegistryService()
+        if previous.value != self.value and registry.get_provider(key=self.key) is not None:
             typed_value = GlobalConfigService.parse_value(config=self)
-            validate_change(key=self.key, value=typed_value)
+            registry.validate_change(key=self.key, value=typed_value)
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:

@@ -6,7 +6,8 @@ class ProviderDefinition:
     """
     Register a provider by its dotted class path and assign an ID to each of its category codes.
 
-    The integrating project coordinates numeric IDs across its own categories and all installed providers.
+    Add this entry to GLOBAL_CONFIG_DEFINITIONS. The integrating project coordinates numeric IDs across its own
+    categories and the catalogs contributed by providers.
     """
 
     provider: str

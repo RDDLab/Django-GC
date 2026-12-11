@@ -9,7 +9,7 @@ from django_gc.enums import SettingType
 from django_gc.exceptions import GlobalConfigValueError
 from django_gc.fields import SemicolonSeparatedArrayField
 from django_gc.models import GlobalConfig
-from django_gc.registry import get_provider
+from django_gc.registry import GlobalConfigRegistryService
 
 if TYPE_CHECKING:
     _GlobalConfigForm = forms.ModelForm[GlobalConfig]
@@ -168,7 +168,7 @@ class GlobalConfigForm(_GlobalConfigForm):
         config = self.instance
         if config.is_read_only:
             return
-        provider = get_provider(key=config.key)
+        provider = GlobalConfigRegistryService().get_provider(key=config.key)
         if provider is None or provider.protected:
             return
 

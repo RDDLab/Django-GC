@@ -14,6 +14,7 @@ from django_gc.dto import ProviderDefinition
 from django_gc.forms import GlobalConfigForm
 from django_gc.models import GlobalConfig, GlobalConfigCategory
 from tests.provider import ExampleProvider
+from tests.settings import TEST_DEFINITIONS
 
 
 class GlobalConfigAdminTestCase(TestCase):
@@ -104,9 +105,10 @@ class GlobalConfigAdminTestCase(TestCase):
             self.assertContains(response, '••••••••')
             self.assertNotContains(response, stored)
 
-    @override_settings(GLOBAL_CONFIG_PROVIDERS=[ProviderDefinition(
-        provider='tests.provider.ExampleProvider', category_ids={'general': 30},
-    )])
+    @override_settings(GLOBAL_CONFIG_DEFINITIONS=[
+        *TEST_DEFINITIONS,
+        ProviderDefinition(provider='tests.provider.ExampleProvider', category_ids={'general': 30})
+    ])
     def test_stock_admin_obeys_provider_visibility_and_validation(self) -> None:
         """
         Exercise provider permissions in the catalog and direct edit links.
@@ -117,6 +119,7 @@ class GlobalConfigAdminTestCase(TestCase):
         catalog_url = reverse('admin:django_gc_globalconfig_changelist')
         key = 'example.limit'
         change_url = reverse('admin:django_gc_globalconfig_change', args=[key])
+        self.assertContains(self.client.get(change_url), 'Owner editor: example.limit')
         with (
             patch.object(ExampleProvider, 'has_view_permission', return_value=False),
             patch.object(ExampleProvider, 'has_change_permission', return_value=False),

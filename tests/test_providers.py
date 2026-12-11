@@ -6,7 +6,8 @@ from django_gc.conf import get_category_definitions, get_setting_definitions
 from django_gc.forms import GlobalConfigForm
 from django_gc.models import GlobalConfig
 from django_gc.registry import authorize_changes, get_provider
-from django_gc.services import GlobalConfigInitializationService
+from django_gc.services import GlobalConfigInitializationService, GlobalConfigRegistryService
+from tests.settings import TEST_DEFINITIONS
 
 REGISTRATION = ProviderDefinition(provider='tests.provider.ExampleProvider', category_ids={'general': 30})
 
@@ -100,3 +101,37 @@ class ConfigurationProvidersTestCase(TestCase):
         form = GlobalConfigForm(data={'value': '[]'}, instance=config)
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.typed_value(), [])
+
+
+@override_settings(GLOBAL_CONFIG_DEFINITIONS=[*TEST_DEFINITIONS, REGISTRATION])
+class UnifiedConfigurationCatalogTestCase(TestCase):
+    """
+    Exercise an inline provider registration alongside direct settings.
+    """
+
+    def test_inline_catalog_preserves_ownership_aliases_and_initialization(self) -> None:
+        """
+        Initialize project and provider keys together and keep owner checks when writing through an alias.
+        """
+        GlobalConfigInitializationService().initialize()
+        registry = GlobalConfigRegistryService()
+        self.assertIn('platform.pagination_size', {str(item.key) for item in get_setting_definitions()})
+        category = next(item for item in get_category_definitions() if item.id == 30)
+        self.assertEqual(category.code, 'example.general')
+        self.assertIsNotNone(registry.get_provider(key='example.LEGACY_LIMIT'))
+        self.assertEqual(get_value('example.limit', use_cache=False), 7)
+        with self.assertRaises(PermissionDenied):
+            set_typed_value(key='example.LEGACY_LIMIT', value=8)
+        with registry.authorize_changes(keys=['example.LEGACY_LIMIT']):
+            with self.assertRaises(ValueError):
+                set_typed_value(key='example.limit', value=11)
+            set_typed_value(key='example.limit', value=8)
+        self.assertEqual(get_value('example.LEGACY_LIMIT', use_cache=False), 8)
+
+    @override_settings(GLOBAL_CONFIG_PROVIDERS=[REGISTRATION])
+    def test_duplicate_registration_across_settings_is_rejected(self) -> None:
+        """
+        Reject a namespace registered in both the unified and legacy settings lists.
+        """
+        with self.assertRaisesMessage(ImproperlyConfigured, 'Duplicate or empty GlobalConfig namespace'):
+            get_setting_definitions()

@@ -8,6 +8,11 @@ All notable changes to **Django-GC** are documented in this file.
 
 ### Fixed
 
+- Require security-patched Django versions: 6.0.11 or newer, excluding
+  6.1 through 6.1.3; Python 3.15 requires 6.1.4 or newer. Refresh the
+  locked Django version and use the patched minimums in the test matrix.
+  Keep dependency auditing enabled for Python 3.12–3.15.
+
 - Apply owner view and change permissions to project-declared keys claimed
   through `setting_keys` when filtering the admin catalog. Hidden keys stay
   hidden in search and category results; change-only grants apply only to

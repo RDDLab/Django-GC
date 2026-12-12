@@ -46,8 +46,10 @@ Django-GC stores typed runtime settings in the database and uses a shared cache 
 
 | Python | Minimum Django |
 |---|---|
-| 3.12, 3.13, 3.14 | 6.0 |
-| 3.15 | 6.1.3 |
+| 3.12, 3.13, 3.14 | 6.0.11 |
+| 3.15 | 6.1.4 |
+
+Django 6.1–6.1.3 are excluded because of known vulnerabilities. Use Django 6.1.4 or newer when selecting the 6.1 series.
 
 ## Installation
 

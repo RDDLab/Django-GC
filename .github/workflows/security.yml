@@ -73,7 +73,7 @@ jobs:
       - name: Audit locked Python dependencies for supported runtimes
         run: |
           for python_version in 3.12 3.13 3.14 3.15; do
-            uv audit --locked --python-version "$python_version"
+            uv audit --preview-features audit-command --locked --python-version "$python_version"
           done
 
   javascript:

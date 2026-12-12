@@ -90,17 +90,16 @@ class GlobalConfigAdmin(_GlobalConfigAdmin):
         """
         Limit the admin catalog to declared keys visible to the requesting operator.
         """
-        visible_keys = {str(item.key) for item in get_setting_definitions()}
+        registry = GlobalConfigRegistryService()
+        visible_keys: set[str] = set()
         can_change = self.has_change_permission(request)
-        for provider, registration in GlobalConfigRegistryService().get_providers():
-            if provider.has_view_permission(request=request):
-                continue
-            may_change_provider = can_change and provider.has_change_permission(request=request)
-            visible_keys.difference_update(
-                str(item.key)
-                for item in provider.get_definitions(category_ids=registration.category_ids)
-                if not may_change_provider or item.is_read_only
-            )
+        for definition in get_setting_definitions():
+            key = str(definition.key)
+            provider = registry.get_provider(key=key)
+            if provider is None or provider.has_view_permission(request=request) or (
+                can_change and not definition.is_read_only and provider.has_change_permission(request=request)
+            ):
+                visible_keys.add(key)
         return super().get_queryset(request).filter(key__in=visible_keys)
 
     @override

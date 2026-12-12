@@ -4,6 +4,15 @@ All notable changes to **Django-GC** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.11] — 2026-12-12
+
+### Fixed
+
+- Apply owner view and change permissions to project-declared keys claimed
+  through `setting_keys` when filtering the admin catalog. Hidden keys stay
+  hidden in search and category results; change-only grants apply only to
+  editable keys when the operator also holds the global change permission.
+
 ## [1.2.10] — 2026-12-12
 
 ### Added
@@ -152,7 +161,8 @@ All notable changes to **Django-GC** are documented in this file.
 [1.0.2]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.2
 [1.0.1]: https://github.com/RDDLab/Django-GlobalConfig/releases/tag/1.0.1
 
-[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.10...HEAD
+[Unreleased]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.11...HEAD
+[1.2.11]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.10...1.2.11
 [1.2.10]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.9...1.2.10
 [1.2.9]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.8...1.2.9
 [1.2.8]: https://github.com/RDDLab/Django-GlobalConfig/compare/1.2.7...1.2.8

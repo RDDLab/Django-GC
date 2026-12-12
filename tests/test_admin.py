@@ -10,10 +10,11 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from django_gc.admins import GlobalConfigAdmin, GlobalConfigCategoryAdmin
-from django_gc.dto import ProviderDefinition
+from django_gc.dto import ProviderDefinition, SettingDefinition
+from django_gc.enums import SettingType
 from django_gc.forms import GlobalConfigForm
 from django_gc.models import GlobalConfig, GlobalConfigCategory
-from tests.provider import ExampleProvider
+from tests.provider import DirectExampleProvider, ExampleProvider
 from tests.settings import TEST_DEFINITIONS
 
 
@@ -147,6 +148,70 @@ class GlobalConfigAdminTestCase(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Platform')
+
+    def test_project_declared_provider_keys_respect_catalog_permissions(self) -> None:
+        """
+        Filter claimed project keys by owner permissions, including read-only and change-only combinations.
+        """
+        key = 'example.limit'
+        catalog_url = reverse('admin:django_gc_globalconfig_changelist')
+        cases = [
+            (False, False, False, False),
+            (False, False, True, False),
+            (True, False, False, True),
+            (True, False, True, True),
+            (False, True, False, True),
+            (False, True, True, False)
+        ]
+        for can_view, can_change, read_only, visible in cases:
+            definitions = [
+                *TEST_DEFINITIONS,
+                ProviderDefinition(provider='tests.provider.DirectExampleProvider', category_ids={'general': 30}),
+                SettingDefinition(
+                    key=key, description='Host-owned limit', default_value=3,
+                    value_type=SettingType.INTEGER, category_id=30, is_read_only=read_only
+                )
+            ]
+            with (
+                self.subTest(can_view=can_view, can_change=can_change, read_only=read_only),
+                override_settings(GLOBAL_CONFIG_DEFINITIONS=definitions, GLOBAL_CONFIG_PROVIDERS=[]),
+                patch.object(DirectExampleProvider, 'has_view_permission', return_value=can_view),
+                patch.object(DirectExampleProvider, 'has_change_permission', return_value=can_change)
+            ):
+                call_command('initialize_global_configs', stdout=StringIO())
+                response = self.client.get(catalog_url, {'q': key})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context['cl'].result_count, int(visible))
+                if not visible:
+                    self.assertNotContains(response, 'Host-owned limit')
+
+    def test_view_only_operator_cannot_use_owner_change_permission_to_see_hidden_key(self) -> None:
+        """
+        Require the global change permission before exposing an owner key solely through its change grant.
+        """
+        operator = get_user_model().objects.create_user('restricted-reader', is_staff=True)
+        operator.user_permissions.add(Permission.objects.get(codename='view_globalconfig'))
+        self.client.force_login(operator)
+        definitions = [
+            *TEST_DEFINITIONS,
+            ProviderDefinition(provider='tests.provider.DirectExampleProvider', category_ids={'general': 30}),
+            SettingDefinition(
+                key='example.limit', description='Host-owned limit', default_value=3,
+                value_type=SettingType.INTEGER, category_id=30
+            )
+        ]
+        with (
+            override_settings(GLOBAL_CONFIG_DEFINITIONS=definitions, GLOBAL_CONFIG_PROVIDERS=[]),
+            patch.object(DirectExampleProvider, 'has_view_permission', return_value=False),
+            patch.object(DirectExampleProvider, 'has_change_permission', return_value=True)
+        ):
+            call_command('initialize_global_configs', stdout=StringIO())
+            response = self.client.get(reverse('admin:django_gc_globalconfig_changelist'), {'q': 'example.limit'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context['cl'].result_count, 0)
+            self.assertEqual(self.client.get(reverse(
+                'admin:django_gc_globalconfig_change', args=['example.limit']
+            )).status_code, 403)
 
     def test_category_filter_uses_definition_names(self) -> None:
         """
